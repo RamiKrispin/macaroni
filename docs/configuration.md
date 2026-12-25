@@ -1,0 +1,58 @@
+# Configuration and contribution
+
+## A small starter
+
+Save a regular UTF-8 file outside the checkout to choose a smaller initial setup. This example requests uv and Rectangle and allows Macaroni to ask for prerequisites.
+
+```yaml
+schema_version: 1
+apps:
+  rectangle: {enabled: true, guide_accessibility: true}
+packages:
+  uv: {enabled: true}
+provisioning:
+  command_line_tools: ask-if-needed
+  homebrew: ask-if-needed
+```
+
+Validate it with `./bootstrap.sh validate "$HOME/my-starter.yaml"` and initialize with `./bootstrap.sh init --profile-file "$HOME/my-starter.yaml"`. The same flags work with the release Bash file. On an initialized machine, use the saved launcher to validate your revised configuration before running `sync`.
+
+**Format.** The native parser accepts a restricted YAML mapping format up to 64 KiB. Use spaces, two per nesting level. Write block mappings or one level of inline scalar fields in braces as shown above. Keys use lowercase letters, digits, underscores and hyphens. Use plain lowercase booleans and ordinary decimal numbers. Quote text containing spaces. Full-line comments and trailing comments preceded by spaces are supported. Use `{}` for an empty map. The empty preference selection also accepts `[]`. No sequences of actions, interpolations, tags, anchors, aliases, duplicate fields, arbitrary commands, additional documents or external references are supported.
+
+[Schema v1](../catalog/schema-v1.json) lists the exact dotted paths and allowed types. `bool` accepts true or false, `int:min:max` gives inclusive bounds, `opacity` is between 0 and 1, and a vertical bar separates allowed strings. Only configured keys are considered. Empty sections can be omitted. A listed tool needs an explicit boolean `enabled`. Managing Ghostty requires the complete set of supported values shown in the [default](../profiles/default.yaml).
+
+## Settings and dependencies
+
+| Section | Selection |
+|---|---|
+| `apps` | Explicit apps and their coupled actions. Docker Desktop includes the CLI and Compose. The CLI and completion options govern Macaroni’s shell integration. Homebrew may provide these as Desktop artifacts. |
+| `packages` | CLI tools, fonts and plugins. Use a compatible existing Ruby or Homebrew Ruby with ColorLS. Starship’s reference preset is opt-in per entry. |
+| `shell` | Set `zsh: true` to generate the managed fragment. Optional editor variables and aliases are fixed presets. ColorLS and Vim integrations need their respective tools. |
+| `git` | Set `editor: vim` or `author: prompt-missing` with Git enabled. Omit either setting to skip it. |
+| `github_ssh` | Guided enrollment requires `enabled: true` and `enrollment: guided`. Disable it to skip SSH. |
+| `provisioning` | Missing prerequisites require explicit `ask-if-needed` policy. Omitted or `never` blocks installation. Enable chezmoi provisioning for managed dotfiles when absent. |
+| `macos_preferences` | Empty by default. Opt into individual Finder path bar, Dock autohide or tile size settings. |
+
+For example, replace the empty preference section with the following to request two changes.
+
+```yaml
+macos_preferences:
+  finder_path_bar: true
+  dock_tilesize: 68
+```
+
+Only exact supported domains and types are written. Existing values are recorded before changes. Keyboard and trackpad preferences remain unmanaged. Macaroni never imports the reference machine’s entire application inventory.
+
+## Contribute a workflow
+
+1. Copy the default into a new file under `profiles/`. Use a unique lowercase, hyphen-separated name. Choose existing options, omit or disable unwanted tools and include prerequisites. Keep the starter portable and self-contained. Never include personal identifiers, keys, passwords, tokens, repository URLs or shell scripts.
+2. Run `./bootstrap.sh profiles` and validate the file. Explain the intended workflow, dependencies and opt-ins in your pull request. Include a test of the named profile, an override and a rerun. For example, a future `data-science.yaml` would be selected with `init --profile data-science`. Only `default` ships today.
+3. The release build embeds reviewed files. A new starter is opt-in. It cannot change any existing setup. Hardware is detected separately and there are no implicit machine-specific additions.
+
+## Add a tool or option
+
+Keep identifiers stable. Add its typed fields to the versioned catalog, including `packages.NAME.enabled` or `apps.NAME.enabled` for a tool. Bind that identifier to a reviewed provider and presence check in [Packages.swift](../src/Packages.swift). Define dependencies and constraint checks in [Manifest.swift](../src/Manifest.swift). Use fixed command argument arrays. Never interpret user strings as Bash, Ruby, Brewfile lines or dotfile templates. Package selection and execution are separate.
+
+Modify the default starter only with explicit review. Adding a catalog option makes it available to contributors. Existing users enable it themselves in their local YAML after upgrading the helper. Require explicit version migration for incompatible schema changes.
+
+Update [Files.swift](../src/Files.swift) and the [dotfiles](../dotfiles) resources when changing the terminal setup. The renderer builds an explicit chezmoi source with `dot_config` and `dot_zshrc` target names. Rendered files are plain text. No source root marker is needed. Test fresh, present, disabled, omitted, conflicting and repeated states before making a new release.

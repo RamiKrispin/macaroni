@@ -1,0 +1,57 @@
+schema_version: 1
+apps:
+  docker-desktop:
+    enabled: true
+    cli: true
+    compose: true
+    completions: true
+    engine_check: true
+  rectangle: {enabled: true, guide_accessibility: true}
+  ghostty:
+    enabled: true
+    manage_config: true
+    theme: "Catppuccin Mocha"
+    font_family: "JetBrains Mono"
+    font_size: 16
+    background_opacity: 0.8
+    background_blur_radius: 20
+    mouse_hide_while_typing: true
+    window_decoration: true
+    window_width: 75
+    window_height: 60
+  codex-desktop: {enabled: true}
+packages:
+  git: {enabled: true, provider: apple-clt}
+  uv: {enabled: true}
+  starship: {enabled: true, manage_config: true, preset: reference}
+  claude-code: {enabled: true}
+  vim: {enabled: true, prefer_system: true}
+  ruby: {enabled: true, prefer_existing_compatible: true}
+  colorls: {enabled: true, scope: user}
+  zsh-syntax-highlighting: {enabled: true}
+  font-jetbrains-mono: {enabled: true}
+  font-hack-nerd-font: {enabled: false}
+  oh-my-zsh: {enabled: false, git_plugin: true}
+  zsh-autosuggestions: {enabled: false}
+  codex-cli: {enabled: false}
+shell:
+  zsh: true
+  tab_completion: true
+  history_navigation: true
+  editor: vim
+  visual: vim
+  aliases:
+    lc: colorls-long-almost-all-directories-first
+    c: clear
+git:
+  editor: vim
+  author: prompt-missing
+github_ssh:
+  enabled: true
+  enrollment: guided
+  offer_connection_check: true
+provisioning:
+  command_line_tools: ask-if-needed
+  homebrew: ask-if-needed
+  chezmoi: ask-if-needed
+macos_preferences: []

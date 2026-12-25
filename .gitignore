@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+dist/
+*.local
+.env*
+*.pem
+*.key
+setup.yaml
+Brewfile.lock.json
+*.log
