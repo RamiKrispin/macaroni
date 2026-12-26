@@ -30,7 +30,7 @@ Validate it with `./bootstrap.sh validate "$HOME/my-starter.yaml"` and initializ
 | `shell` | Set `zsh: true` to generate the managed fragment. Optional editor variables and aliases are fixed presets. ColorLS and Vim integrations need their respective tools. |
 | `git` | Set `editor: vim` or `author: prompt-missing` with Git enabled. Omit either setting to skip it. |
 | `github_ssh` | Guided enrollment requires `enabled: true` and `enrollment: guided`. Disable it to skip SSH. |
-| `provisioning` | Missing prerequisites require explicit `ask-if-needed` policy. Omitted or `never` blocks installation. Enable chezmoi provisioning for managed dotfiles when absent. |
+| `provisioning` | Homebrew and chezmoi use `ask-if-needed` to allow installation. Command Line Tools also support `automatic`. Omitted or `never` blocks installation of a missing prerequisite. |
 | `macos_preferences` | Empty by default. Opt into individual Finder path bar, Dock autohide or tile size settings. |
 
 For example, replace the empty preference section with the following to request two changes.
@@ -42,6 +42,37 @@ macos_preferences:
 ```
 
 Only exact supported domains and types are written. Existing values are recorded before changes. Keyboard and trackpad preferences remain unmanaged. Macaroni never imports the reference machine’s entire application inventory.
+
+## Apple Command Line Tools
+
+This change is in the local source. The published v0.0.1 launcher stops after requesting installation and does not recognize `automatic`. If you started with that build, [upgrade the saved launcher](recovery.md#upgrade-from-v001) before continuing to Homebrew.
+
+With the updated helper, edit just the `command_line_tools` line under `provisioning` in `~/.config/macaroni/setup.yaml`. Keep the other settings you want. For example, to avoid a second Macaroni question about the Apple installer, use the following.
+
+```yaml
+provisioning:
+  command_line_tools: automatic
+  homebrew: ask-if-needed
+  chezmoi: ask-if-needed
+```
+
+On first initialization you can instead append `--set provisioning.command_line_tools=automatic` to `init`.
+
+| Selection | When the tools are needed and missing |
+|---|---|
+| `ask-if-needed` (default) | After plan approval, Macaroni asks once more before opening Apple’s installer. |
+| `automatic` | Approving the displayed plan also authorizes Macaroni to request Apple’s installer. |
+| `never` or omitted | Setup stops before applying changes. Install the tools separately or change the policy. |
+
+Both permitted modes use `xcode-select --install`. Keep Terminal open, choose **Install**, review Apple’s terms and select **Agree** if you accept, then **Done**. [Apple’s installer](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools/) requires your interaction. Macaroni does not accept licenses, supply credentials or install full Xcode. It recognizes a usable selected Xcode installation. Preview, dry-run and doctor commands never request the installer.
+
+During `run` or `sync`, Macaroni checks readiness every five seconds for up to 45 minutes. It waits for two consecutive checks of the selected developer directory, Git, Clang, SDK and, for standalone tools, the package receipt. It then checks that the approved YAML is unchanged before continuing. Other approvals, including Homebrew installation, still apply.
+
+Apple’s dialog can close without reporting cancellation to Terminal. If you cancel, press **Ctrl-C** to stop waiting. This stops Macaroni without canceling any installation already in progress. On a failed request, timeout or interruption, check the installer or Software Update. Once ready, retry with the same launcher.
+
+```bash
+/bin/bash "$HOME/.local/share/macaroni/bootstrap.sh" run
+```
 
 ## Contribute a workflow
 

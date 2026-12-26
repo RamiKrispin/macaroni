@@ -106,37 +106,72 @@ struct Result {
     let out: String
 }
 @discardableResult
-func command(_ args: [String], show: Bool = false, env: [String: String] = [:], require: Bool = true) throws
+func command(_ args: [String], interactive: Bool = false, env: [String: String] = [:], require: Bool = true) throws
     -> Result
 {
     guard let exe = find(args[0]) else {
         throw Problem("Missing executable: " + (args[0] as NSString).lastPathComponent)
     }
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: exe)
-    process.arguments = Array(args.dropFirst())
-    process.currentDirectoryURL = URL(fileURLWithPath: home)
     var vars = [
         "HOME": home, "PATH": bins.joined(separator: ":"), "LANG": "en_US.UTF-8", "GIT_TERMINAL_PROMPT": "0",
     ]
     for key in ["USER", "LOGNAME", "TERM", "SSH_AUTH_SOCK"] {
         vars[key] = ProcessInfo.processInfo.environment[key]
     }
-    process.environment = vars.merging(env) { _, new in new }
-    let pipe = Pipe()
-    if !show {
+    let environment = vars.merging(env) { _, new in new }
+    let result: Result
+    if interactive {
+        result = try runInteractive([exe] + args.dropFirst(), environment: environment)
+    } else {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: exe)
+        process.arguments = Array(args.dropFirst())
+        process.currentDirectoryURL = URL(fileURLWithPath: home)
+        process.environment = environment
+        let pipe = Pipe()
         process.standardOutput = pipe
         process.standardInput = FileHandle.nullDevice
         process.standardError = args[0] == "ssh" ? pipe : FileHandle.nullDevice
+        try process.run()
+        let output = string(pipe.fileHandleForReading.readDataToEndOfFile())
+        process.waitUntilExit()
+        result = Result(code: process.terminationStatus, out: output)
     }
-    try process.run()
-    let output = show ? "" : string(pipe.fileHandleForReading.readDataToEndOfFile())
-    process.waitUntilExit()
-    let result = Result(code: process.terminationStatus, out: output)
     if require && result.code != 0 {
         throw Problem("\((args[0] as NSString).lastPathComponent) failed. Check prerequisites and retry.")
     }
     return result
+}
+
+private func launcherWrapper(_ binary: Data) -> Data {
+    Data(
+        """
+        #!/bin/bash
+        set -eu
+        target="$HOME/.local/share/macaroni/macaroni"
+        sum=$(/usr/bin/shasum -a 256 "$target")
+        [[ \u{24}{sum%% *} == \(hash(binary)) ]] || { echo "Macaroni verification failed" >&2; exit 1; }
+        exec "$target" "$@"
+
+        """.utf8)
+}
+
+// Replace this process so the backup check can detect another running
+// Macaroni. Only the embedded, reviewed reset script is run.
+func uninstall(_ args: [String]) throws {
+    guard args.isEmpty || args == ["--dry-run"] || args == ["--apply"] else {
+        throw Problem("Usage: uninstall [--dry-run | --apply]")
+    }
+    if args == ["--apply"] { try requireForegroundTerminal() }
+    let binary = try readRegular(selfPath, limit: 64 * 1024 * 1024)
+    let pair = hash(launcherWrapper(binary)) + ":" + hash(binary)
+    let script = string(asset("scripts/reset.sh")).replacingOccurrences(of: "@PACKAGED_PAIR@", with: pair)
+    var argv = (["/bin/bash", "-p", "-c", script, "uninstall"] + args).map { strdup($0) }
+    defer { for arg in argv { free(arg) } }
+    guard !argv.contains(nil) else { throw Problem("Insufficient memory") }
+    argv.append(nil)
+    execv("/bin/bash", &argv)
+    throw Problem("Could not start uninstall")
 }
 
 func initialize(_ args: [String]) throws {
@@ -147,16 +182,7 @@ func initialize(_ args: [String]) throws {
     }
     let content = existing ? nil : try options.make()
     let binary = try readRegular(selfPath, limit: 64 * 1024 * 1024)
-    let wrapper = Data(
-        """
-        #!/bin/bash
-        set -eu
-        target="$HOME/.local/share/macaroni/macaroni"
-        sum=$(/usr/bin/shasum -a 256 "$target")
-        [[ \u{24}{sum%% *} == \(hash(binary)) ]] || { echo "Macaroni verification failed" >&2; exit 1; }
-        exec "$target" "$@"
-
-        """.utf8)
+    let wrapper = launcherWrapper(binary)
     let artifacts = [(launcher + "/macaroni", binary), (launcher + "/bootstrap.sh", wrapper)]
     for file in [setup, launcher + "/macaroni", launcher + "/bootstrap.sh"] { try protect(file) }
     if existing { _ = try readRegular(setup, limit: 65536) }

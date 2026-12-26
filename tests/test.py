@@ -1,12 +1,17 @@
 """Disposable integration tests. No test runs against a real home."""
 import os
 import hashlib
+import sys
+import shutil
 import subprocess as sp
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/"tests"))
+from terminal import terminal
+
 BIN = Path(os.environ["TEST_RUNNER"])
 CHEZ = os.environ.get("TEST_CHEZMOI")
 PROFILE = (ROOT/"profiles/default.yaml").read_text()
@@ -30,7 +35,13 @@ class Integration(unittest.TestCase):
         (self.fixture/"isolated").touch()
         self.yaml = self.home/".config/macaroni/setup.yaml"
         self.launcher = self.home/".local/share/macaroni/bootstrap.sh"
-        self.stub("xcode-select")
+        self.clt = self.fixture/"CommandLineTools"
+        for path in ("usr/bin/clang", "usr/bin/git", "SDKs/MacOSX.sdk/usr/include/stdio.h"):
+            f = self.clt/path
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.touch(mode=0o700)
+        self.stub("xcode-select", '[[ "$1" == -p ]]\necho "$HOME/fixture/CommandLineTools"')
+        self.stub("pkgutil", '[[ "$1" == --pkg-info=com.apple.pkg.CLTools_Executables ]]')
         self.stub("git", "exit 1")
         if CHEZ:
             (self.bin/"chezmoi").symlink_to(Path(CHEZ).resolve())
@@ -43,10 +54,64 @@ class Integration(unittest.TestCase):
 
     def call(self,*args,inputs="",fail=False,saved=False):
         cmd = ["/bin/bash", self.launcher] if saved else [BIN]
+        if args in [("run",), ("sync",)]:
+            code, output = terminal(cmd+list(args), self.home, self.env, inputs)
+            self.assertEqual(code, 1 if fail else 0, output)
+            return output
         r = sp.run(cmd+list(args), input=inputs, text=True, capture_output=True,
                    env=self.env, cwd=self.home, timeout=30)
         self.assertEqual(r.returncode, 1 if fail else 0, r.stdout+r.stderr)
         return r.stdout+r.stderr
+
+    def test_uninstall(self):
+        self.call("init")
+        self.yaml.write_text("# private fixture edit\n"+PROFILE)
+        before = snapshot(self.home)
+        out = self.call("uninstall", saved=True)
+        self.assertIn("Dry run", out)
+        self.assertNotIn("private fixture edit", out)
+        self.call("uninstall", "--apply", inputs="UNINSTALL\n", fail=True, saved=True)
+        cmd = ["/bin/bash", self.launcher, "uninstall", "--apply"]
+        code, out = terminal(cmd, self.home, self.env, "no\n")
+        self.assertNotEqual(code, 0, out)
+        self.assertEqual(snapshot(self.home), before)
+        code, out = terminal(cmd, self.home, self.env, "UNINSTALL\n")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(self.yaml.parent.exists())
+        self.assertFalse(self.launcher.parent.exists())
+        backup, = self.home.glob("macaroni-backup.*")
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((backup/"config/setup.yaml").read_text(), "# private fixture edit\n"+PROFILE)
+        self.assertIn("Nothing to move", self.call("uninstall"))
+
+    def test_uninstall_guardrails(self):
+        self.call("init")
+        self.call("uninstall", "--force", fail=True)
+        for extra in [self.yaml.parent/".hidden", self.launcher.parent/"ssh-reviewed",
+                      self.launcher.parent/"backups"]:
+            extra.touch()
+            self.call("uninstall", fail=True)
+            extra.unlink()
+        self.yaml.chmod(0o644)
+        self.call("uninstall", fail=True)
+        self.yaml.chmod(0o600)
+        os.link(self.yaml, self.home/"copy")
+        self.call("uninstall", fail=True)
+        self.yaml.unlink()
+        self.yaml.symlink_to(self.home/"copy")
+        self.call("uninstall", fail=True)
+        self.assertTrue(self.launcher.exists())
+
+    def test_partial_reset_existing_clt_no_homebrew(self):
+        for d in [self.yaml.parent, self.launcher.parent]:
+            d.mkdir(parents=True, mode=0o700)
+        self.call("init")
+        before = snapshot(self.home)
+        out = self.call("plan", saved=True)
+        self.assertIn("+ Homebrew from the verified official installer", out)
+        self.assertNotIn("+ Command Line Tools", out)
+        self.assertNotIn(str(self.home), out)
+        self.assertEqual(before, snapshot(self.home))
 
     def test_default_and_rerun(self):
         self.call("init")
@@ -211,9 +276,148 @@ git:
         self.stub("xcode-select","exit 1")
         self.assertIn("Command Line Tools", self.call("run",inputs="y\nn\n",fail=True))
 
+    def missing_clt(self, request="exit 0", probe=""):
+        self.stub("xcode-select", '''
+if [[ "$1" == --install ]]; then
+    echo requested >> "$HOME/requests"
+    ''' + request + '''
+fi
+[[ "$1" == -p && -f "$HOME/requests" ]] || exit 1
+''' + probe + '\necho "$HOME/fixture/CommandLineTools"')
+        self.stub("brew", 'echo installed >> "$HOME/installed"')
+
+    def test_clt_delayed_ask_and_continue(self):
+        self.call("init","--only","packages.uv")
+        self.missing_clt()
+        self.stub("pkgutil", '''
+echo checking >> "$HOME/receipts"
+[[ $(/usr/bin/wc -l < "$HOME/receipts") -ge 3 ]]
+''')
+        out=self.call("run",inputs="y\ny\n")
+        self.assertEqual(out.count("Open Apple's Command Line Tools installer?"),1)
+        self.assertIn("Continuing setup",out)
+        self.assertEqual((self.home/"requests").read_text(),"requested\n")
+        self.assertGreaterEqual(len((self.home/"receipts").read_text().splitlines()),4)
+        self.assertEqual((self.home/"installed").read_text(),"installed\n")
+
+    def test_clt_automatic_sync_uses_initial_consent(self):
+        self.call("init","--only","packages.uv","--set","provisioning.command_line_tools=automatic")
+        self.missing_clt()
+        for args in [("plan",),("run","--dry-run"),("sync","--dry-run"),("doctor",),("sync",)]:
+            out=self.call(*args,inputs="n\n",fail=args[0]=="doctor")
+            self.assertIn("approving this plan opens",out)
+            self.assertFalse((self.home/"requests").exists())
+        out=self.call("sync",inputs="y\n")
+        self.assertNotIn("Open Apple's Command Line Tools installer?",out)
+        self.assertIn("Agree",out)
+        self.assertEqual((self.home/"requests").read_text(),"requested\n")
+        self.assertTrue((self.home/"installed").exists())
+
+    def test_clt_never_omitted_or_declined(self):
+        self.call("init","--only","packages.uv")
+        self.missing_clt()
+        self.assertIn("declined",self.call("run",inputs="y\nn\n",fail=True))
+        for policy in ["never",None]:
+            self.yaml.write_text("schema_version: 1\npackages:\n  uv: {enabled: true}\n"+
+                                 ("provisioning:\n  command_line_tools: never\n" if policy else ""))
+            self.assertIn("disabled or omitted",self.call("run",inputs="y\ny\n",fail=True))
+        self.assertFalse((self.home/"requests").exists())
+        self.assertFalse((self.home/"installed").exists())
+
+    def test_clt_existing_xcode(self):
+        self.call("init","--only","packages.uv","--set","provisioning.command_line_tools=never")
+        developer=self.fixture/"Xcode.app/Contents/Developer"
+        for path in ["usr/bin/git","Toolchains/XcodeDefault.xctoolchain/usr/bin/clang",
+                     "Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/include/stdio.h"]:
+            (developer/path).parent.mkdir(parents=True,exist_ok=True)
+            (developer/path).touch(mode=0o700)
+        self.stub("xcode-select",'[[ "$1" == -p ]]\necho "$HOME/fixture/Xcode.app/Contents/Developer"')
+        self.stub("pkgutil","exit 1")
+        self.stub("brew",'echo installed > "$HOME/installed"')
+        self.assertNotIn("Command Line Tools",self.call("run",inputs="y\n"))
+        self.assertTrue((self.home/"installed").exists())
+
+    def test_clt_request_failure_and_timeout(self):
+        self.call("init","--only","packages.uv")
+        self.missing_clt(request="exit 19")
+        out=self.call("run",inputs="y\ny\n",fail=True)
+        self.assertIn("Could not request",out)
+        self.assertIn("bootstrap.sh",out)
+        (self.home/"requests").unlink()
+        (self.clt/"usr/bin/clang").unlink()
+        self.missing_clt()
+        out=self.call("sync",inputs="y\ny\n",fail=True)
+        self.assertIn("Timed out",out)
+        self.assertIn("bootstrap.sh",out)
+        self.assertFalse((self.home/"installed").exists())
+
+    def test_clt_yaml_changed_while_waiting(self):
+        self.call("init","--only","packages.uv")
+        self.missing_clt(probe='echo "# edited" >> "$HOME/.config/macaroni/setup.yaml"')
+        self.assertIn("Selections changed",self.call("run",inputs="y\ny\n",fail=True))
+        self.assertFalse((self.home/"installed").exists())
+
+    def test_clt_interrupt(self):
+        self.call("init","--only","packages.uv")
+        self.missing_clt(probe='echo polling > "$HOME/polling"\nexit 1')
+        code, output = terminal([BIN,"run"], self.home, self.env, "y\ny\n", interrupt_wait=True)
+        self.assertEqual(code, 130, output)
+        self.assertIn("bootstrap.sh", output)
+        self.assertFalse((self.home/"installed").exists())
+
+    def installer(self, mode):
+        self.call("init","--only","packages.uv")
+        for name in ["installer.sh", "tty_child.py"]:
+            shutil.copyfile(ROOT/"tests"/name, self.fixture/name)
+        (self.fixture/"mode").write_text(mode)
+        self.stub("curl", '/bin/cp "$HOME/fixture/installer.sh" "$7"')
+        self.stub("bundle", '[[ "$1" == bundle ]]\necho "Bundle resumed"')
+
+    def test_foreground_installer(self):
+        self.installer("success")
+        # Require a further Macaroni prompt after the nested child returns.
+        self.yaml.write_text("schema_version: 1\nprovisioning:\n  homebrew: ask-if-needed\n"
+                             "packages:\n  uv: {enabled: true}\n"
+                             "github_ssh:\n  enabled: true\n  enrollment: guided\n")
+        output = self.call("run", inputs="y\ny\nr\n", saved=True)
+        self.assertIn("Nested installer finished", output)
+        self.assertIn("Bundle resumed", output)
+        self.assertNotIn("synthetic-marker", output)
+        self.assertIn("Return to defer: r\n", output)
+        self.assertTrue((self.launcher.parent/"ssh-reviewed").exists())
+
+    def test_terminal_cancel_and_failure(self):
+        self.installer("failure")
+        for cancel in [False, True]:
+            with self.subTest(cancel=cancel):
+                if cancel:
+                    (self.fixture/"mode").write_text("interrupt")
+                code, output = terminal([BIN,"sync"], self.home, self.env, "y\ny\n", cancel=cancel)
+                self.assertEqual(code, 130 if cancel else 1, output)
+                self.assertIn("interrupted" if cancel else "bash failed", output)
+                self.assertNotIn("Bundle resumed", output)
+                self.assertNotIn("Run doctor", output)
+
+    def test_unsafe_terminal(self):
+        self.installer("success")
+        before = snapshot(self.home)
+        for options in [{"redirect": fd} for fd in range(3)] + [{"background": True}, {"detached": True}]:
+            with self.subTest(options=options):
+                code, output = terminal([BIN,"run"], self.home, self.env, **options)
+                self.assertNotEqual(code, 0, output)
+                if options.get("redirect") != 2:
+                    self.assertIn("foreground Terminal", output)
+                self.assertNotIn("[y/N]", output)
+        for action in ["run", "sync"]:
+            r = sp.run([BIN,action],input="y\ny\n",capture_output=True,text=True,
+                       env=self.env,cwd=self.home,timeout=5)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("foreground Terminal", r.stderr)
+            self.assertNotIn("[y/N]", r.stdout)
+        self.assertEqual(before, snapshot(self.home))
+
     def test_installer_checksum(self):
-        self.stub("curl",'echo broken > "$7"')
-        self.stub("bash",'/usr/bin/touch "$HOME/unsafe"')
+        self.stub("curl", """echo '/usr/bin/touch "$HOME/unsafe"' > "$7" """)
         self.call("init","--only","packages.uv")
         out=self.call("run",inputs="y\ny\n",fail=True)
         self.assertIn("checksum mismatch",out)

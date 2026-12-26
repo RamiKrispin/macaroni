@@ -4,13 +4,12 @@ import Foundation
 // Keep personal prompt answers out of terminal transcripts. Restore the
 // original terminal mode immediately after reading a single line.
 private func privateLine() throws -> String? {
-    guard isatty(STDIN_FILENO) == 1 else { return readLine()?.trimmed }
+    try requireForegroundTerminal()
     var buffer = [CChar](repeating: 0, count: 4096)
-    guard readpassphrase("(input hidden) ", &buffer, buffer.count, RPP_STDIN) != nil else {
+    guard readpassphrase("(input hidden) ", &buffer, buffer.count, RPP_REQUIRE_TTY) != nil else {
         throw Problem("Could not read private input")
     }
     return String(cString: buffer).trimmed
-
 }
 
 func gitValue(_ key: String) throws -> String? {
@@ -131,7 +130,7 @@ func guideSSH(_ c: Manifest) throws {
         guard ask("Generate a new local Ed25519 key? Enter a passphrase directly in ssh-keygen.") else {
             return
         }
-        try command(["ssh-keygen", "-q", "-t", "ed25519", "-C", "", "-f", key], show: true)
+        try command(["ssh-keygen", "-q", "-t", "ed25519", "-C", "", "-f", key], interactive: true)
     }
     guard let k = info(key), k.st_mode & S_IFMT == S_IFREG, k.st_mode & 0o077 == 0,
         let p = info(pub), p.st_mode & S_IFMT == S_IFREG, p.st_mode & 0o022 == 0,

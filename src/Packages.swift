@@ -3,9 +3,6 @@ import Foundation
 func appPath(_ name: String) -> String? {
     [applications, home + "/Applications"].map { $0 + "/" + name + ".app" }.first(where: isDir)
 }
-func hasCLT() throws -> Bool {
-    try command(["xcode-select", "-p"], require: false).code == 0
-}
 func brewPrefix() -> String { find("brew").map { parent(parent($0)) } ?? prefix }
 func highlightPath() -> String {
     let file = "/zsh-syntax-highlighting.zsh"
@@ -20,6 +17,7 @@ func rubyBin(_ tool: String) -> String? {
 struct Packages {
     var bundle = [String]()
     var needsCLT = false
+    private let cltPolicy: String?
     var needsRubyGem = false
     var needsFramework = false
     var issues = [String]()
@@ -27,6 +25,7 @@ struct Packages {
     var changes: Bool { !bundle.isEmpty || needsCLT || needsRubyGem || needsFramework }
 
     init(_ c: Manifest, files: Bool) throws {
+        cltPolicy = c["provisioning.command_line_tools"]
         let root = brewPrefix()
         func add(_ token: String, cask: Bool = false) {
             let line = (cask ? "cask" : "brew") + " \"\(token)\""
@@ -121,8 +120,15 @@ struct Packages {
         }
         if !bundle.isEmpty || c.pkg("git") || needsRubyGem {
             needsCLT = try !hasCLT()
-            if needsCLT && c["provisioning.command_line_tools"] != "ask-if-needed" {
-                issues.append("Command Line Tools prerequisite disabled or omitted.")
+            if needsCLT {
+                switch cltPolicy {
+                case "automatic":
+                    print("+ Command Line Tools: approving this plan opens Apple's installer. Install and Agree in macOS.")
+                case "ask-if-needed":
+                    print("+ Command Line Tools: ask before opening Apple's installer, then wait for completion.")
+                default:
+                    issues.append("Command Line Tools disabled or omitted. Install them manually or enable provisioning.command_line_tools.")
+                }
             }
         }
         if !bundle.isEmpty && !needsBrew && find("brew") != prefix + "/bin/brew" {
@@ -130,7 +136,6 @@ struct Packages {
                 "Homebrew is outside the native prefix. Resolve the architecture or prefix before installing."
             )
         }
-        if needsCLT { print("+ Xcode Command Line Tools (may require rerun)") }
         if needsBrew { print("+ Homebrew from the verified official installer") }
         for line in bundle.sorted() { print("+ " + line) }
         if needsRubyGem { print("+ ColorLS via RubyGems, user scope") }
@@ -138,14 +143,13 @@ struct Packages {
         for issue in issues { print("! " + issue) }
     }
 
-    func install(_ directory: String) throws {
+    func prepareDeveloperTools() throws {
         if needsCLT {
-            guard ask("Open Apple's Command Line Tools installer?") else {
-                throw Problem("Command Line Tools required")
-            }
-            try command(["xcode-select", "--install"], show: true)
-            throw Problem("Finish the Apple installer and rerun Macaroni.")
+            try ensureCLT(policy: cltPolicy)
         }
+    }
+
+    func install(_ directory: String) throws {
         if needsBrew {
             guard
                 ask(
@@ -158,20 +162,23 @@ struct Packages {
             let url =
                 "https://raw.githubusercontent.com/Homebrew/install/6e00322e1cb8d4a9f048a35857771ab8a3f4eb00/install.sh"
             try command(["curl", "-qfsSL", "--proto", "=https", "--proto-redir", "=https", "-o", file, url])
-            guard
-                hash(try readRegular(file))
-                    == "1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b"
-            else {
+            #if TESTING
+                // Only tests/installer.sh is accepted in the isolated harness.
+                let expected = "2fecef8c18fab7764a26236d3109955c99a63de30ebcdab58e385dcfee2982e6"
+            #else
+                let expected = "1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b"
+            #endif
+            guard hash(try readRegular(file)) == expected else {
                 throw Problem("Homebrew installer checksum mismatch")
             }
-            try command(["bash", file], show: true)
+            try command(["/bin/bash", file], interactive: true)
         }
         if !bundle.isEmpty {
             let file = directory + "/Brewfile"
             try Data((bundle.sorted().joined(separator: "\n") + "\n").utf8).write(
                 to: URL(fileURLWithPath: file))
             try command(
-                ["brew", "bundle", "install", "--no-upgrade", "--file=" + file], show: true,
+                ["brew", "bundle", "install", "--no-upgrade", "--file=" + file], interactive: true,
                 env: [
                     "HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_INSTALL_CLEANUP": "1",
                     "HOMEBREW_BUNDLE_NO_LOCK": "1",
@@ -182,7 +189,7 @@ struct Packages {
                 throw Problem("Ruby and RubyGems required")
             }
             let env = ["PATH": ([parent(ruby)] + bins).joined(separator: ":")]
-            try command([gem, "install", "--user-install", "--no-document", "colorls"], show: true, env: env)
+            try command([gem, "install", "--user-install", "--no-document", "colorls"], interactive: true, env: env)
         }
         if needsFramework {
             let dest = home + "/.oh-my-zsh"
@@ -193,7 +200,7 @@ struct Packages {
                 throw Problem("Oh My Zsh installation deferred")
             }
             try command(
-                ["git", "clone", "--depth=1", "https://github.com/ohmyzsh/ohmyzsh.git", dest], show: true)
+                ["git", "clone", "--depth=1", "https://github.com/ohmyzsh/ohmyzsh.git", dest], interactive: true)
         }
     }
 }

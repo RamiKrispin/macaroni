@@ -84,12 +84,17 @@ func guidance(_ c: Manifest, doctor: Bool) throws -> Bool {
 }
 
 func execute(_ c: Manifest, input: Data, action: String) throws {
+    if action == "run" || action == "sync" {
+        try requireForegroundTerminal()
+        // Do not buffer input intended for a subsequent interactive child.
+        setbuf(stdin, nil)
+    }
     print("Macaroni • \(action)")
     for tool in tools where c.maps.contains(tool) { print((c.on(tool) ? "  selected " : "  skip ") + tool) }
     let changes = try files(c)
     let hook = try ShellHook(c)
     let packages = try Packages(c, files: !changes.isEmpty)
-    let git = try gitChanges(c)
+    let git = packages.needsCLT ? [] : try gitChanges(c)
     let prefs = try preferences(c)
     if sshPending(c) { print("~ Guided GitHub SSH review (optional, no automatic connection)") }
     let pending =
@@ -119,10 +124,13 @@ func execute(_ c: Manifest, input: Data, action: String) throws {
     func unchanged() throws {
         try protect(setup)
         guard try readRegular(setup, limit: 65536) == input else {
-            throw Problem("Selections changed. Preview again.")
+            throw Problem("Selections changed. Review setup.yaml and rerun Macaroni.\n" + retryCommand)
         }
     }
     try unchanged()
+    try packages.prepareDeveloperTools()
+    // The installer may have taken minutes. Never act on stale selections.
+    if packages.needsCLT { try unchanged() }
     let directory = try workspace()
     defer { try? fm.removeItem(atPath: directory) }
     let run = UUID().uuidString

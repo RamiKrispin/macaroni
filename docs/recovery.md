@@ -39,3 +39,39 @@ Each approved run prints a recovery directory under `~/.local/share/macaroni/bac
 5. No automated removal, pruning or rollback of packages is performed. Review each package separately if cleanup is needed. Declining an action leaves it available on the next run.
 
 To upgrade a launcher, preserve the local YAML, move the existing `bootstrap.sh` and `macaroni` helper together to a private backup and run the new verified `init` without flags. Retain the backups and SSH marker. Validate the YAML and use `plan` before applying. To roll back the launcher, restore the previous pair together.
+
+## Upgrade from v0.0.1
+
+If a password prompt hangs or text appears as you type, stop with **Ctrl-C**. Do not type more, save the transcript or share a screenshot. Use a fresh Terminal window. Check that the old setup has stopped before upgrading.
+
+Transfer the verified `dev-package` folder from the build Mac. If only empty directories remain, skip this upgrade and use [first initialization](dev.md#start-on-the-target-mac). The public v0.0.1 download and a launcher saved by that version still have the terminal bug. From inside the transferred folder, compare the first command’s digest with the one from the trusted build Mac, then verify the checksum file.
+
+```bash
+/usr/bin/shasum -a 256 bootstrap.sh
+/usr/bin/shasum -a 256 -c SHA256SUMS
+```
+
+If both match, use the following block **only on a Mac already initialized with v0.0.1**. It checks the new package against your YAML before moving the old pair into a fresh private directory. It leaves your selections, recovery records and SSH review marker in place. Run it from the same transferred folder.
+
+```bash
+(
+  set -eu
+  umask 077
+  saved="$HOME/.local/share/macaroni"
+  yaml="$HOME/.config/macaroni/setup.yaml"
+  /usr/bin/shasum -a 256 -c SHA256SUMS
+  /bin/bash ./bootstrap.sh validate "$yaml"
+  test -f "$saved/bootstrap.sh" && test -f "$saved/macaroni" || exit 1
+  backup=$(/usr/bin/mktemp -d "$saved/previous.XXXXXXXX")
+  echo "Previous launcher saved in $backup"
+  /bin/mv "$saved/bootstrap.sh" "$saved/macaroni" "$backup/"
+  /bin/bash ./bootstrap.sh init
+  /bin/bash "$saved/bootstrap.sh" plan
+)
+```
+
+Expect `Preserved ~/.config/macaroni/setup.yaml`. If any step fails, stop and inspect the saved pair and the printed backup location. Keep both files from a version together. To roll back, move the new pair aside and restore the old pair from that directory. Once the preview looks right, run setup directly in Terminal.
+
+```bash
+/bin/bash "$HOME/.local/share/macaroni/bootstrap.sh" run
+```

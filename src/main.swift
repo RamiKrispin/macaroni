@@ -8,6 +8,7 @@ let usage = """
       init [--profile NAME | --profile-file PATH] [--only TOOL ... | --exclude TOOL ...] [--set KEY=VALUE ...]
       plan | run [--dry-run] | sync [--dry-run] | doctor
       profiles | validate PATH
+      uninstall [--dry-run | --apply]
     """
 
 func main() throws {
@@ -22,6 +23,7 @@ func main() throws {
     let rest = Array(arguments.dropFirst())
     switch arguments.first {
     case "init": try initialize(rest)
+    case "uninstall": try uninstall(rest)
     case "profiles" where rest.isEmpty:
         for file in embedded.keys.sorted() where file.hasPrefix("profiles/") {
             _ = try Manifest(asset(file))
@@ -44,7 +46,10 @@ func main() throws {
     default: throw Problem(usage)
     }
 }
-do { try main() } catch {
+do { try main() } catch let interruption as InteractiveInterruption {
+    FileHandle.standardError.write(Data("Macaroni: Interactive command interrupted. Review the plan before retrying.\n".utf8))
+    exit(128 + interruption.number)
+} catch {
     let message =
         (error as? Problem)?.description
         ?? "File or process operation failed. Check access, free space and prerequisites."

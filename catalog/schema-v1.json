@@ -51,7 +51,7 @@
   "github_ssh.enabled": "bool",
   "github_ssh.enrollment": "guided",
   "github_ssh.offer_connection_check": "bool",
-  "provisioning.command_line_tools": "ask-if-needed|never",
+  "provisioning.command_line_tools": "ask-if-needed|automatic|never",
   "provisioning.homebrew": "ask-if-needed|never",
   "provisioning.chezmoi": "ask-if-needed|never",
   "macos_preferences.finder_path_bar": "bool",

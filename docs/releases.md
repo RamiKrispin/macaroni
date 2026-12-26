@@ -8,12 +8,12 @@ The release carries the YAML reader, schema, workflow starters and terminal reso
 
 ## Package without publishing
 
-From the project root, create a durable local distribution in the ignored `dist/` directory. Only the release builder writes this directory. The installer works from a read-only checkout.
+From the project root, build in a new ignored directory. Leave any existing `dist/` release untouched. The installer works from a read-only checkout.
 
 ```bash
-scripts/release.sh "$PWD/dist"
-(cd dist && /usr/bin/shasum -a 256 -c SHA256SUMS)
-/usr/bin/python3 -I -B tests/packaged.py dist
+scripts/release.sh "$PWD/dist-foreground-rc"
+(cd dist-foreground-rc && /usr/bin/shasum -a 256 -c SHA256SUMS)
+/usr/bin/python3 -I -B tests/packaged.py dist-foreground-rc
 ```
 
 The builder refuses an existing destination. For another build, choose a fresh directory, then compare the two installers with `cmp`. For a temporary build outside the checkout, use the following.
@@ -39,7 +39,7 @@ Changing HOME alone does not isolate system installers or preferences. Use the t
 
 ## Generate the fresh-Mac command
 
-There is no published download URL in this repository. After reviewing the build and choosing an actual public GitHub release, supply the real repository slug and immutable version tag to the command generator. Its inputs are the slug, a tag in the form `v1.2.3` and the exact reviewed release file. For example, with those shell variables already set, run the following.
+The foreground terminal fix is local. Do not reuse the public v0.0.1 URL for this build. After reviewing the build and choosing an actual public GitHub release, supply the real repository slug and immutable version tag to the command generator. Its inputs are the slug, a tag in the form `v1.2.3` and the exact reviewed release file. For example, with those shell variables already set, run the following.
 
 ```bash
 scripts/command.sh "$REPOSITORY" "$TAG" "$out/release/bootstrap.sh"
@@ -61,5 +61,7 @@ tests/run.sh --release
 ```
 
 The suite uses system Python 3 for unittest, Swift for the helper and system Ruby for Brewfile syntax. It creates temporary homes and checks the marker required by the test-only binary. External effects use stubs. Git identity checks use synthetic values in a disposable HOME. If chezmoi is available, tests use a real private source, destination and state file. Otherwise the two relevant integration tests are skipped. To test a separately verified binary without installation, set `TEST_CHEZMOI` to its absolute path.
+
+The interactive tests require access to a controlling pseudo-terminal and `/dev/tty`. They run a nested inert reader with a synthetic marker and check echo, cancellation, failure recovery and continued setup. The test binary accepts only the digest of `tests/installer.sh` for its installer fixture. The production build accepts only the pinned Homebrew installer. The PTY belongs to the test harness. In production, interactive children directly inherit the foreground process group and terminal via `posix_spawn`. Captured probes still use Foundation with disconnected stdin. These tests never exercise real administrator authentication.
 
 The release suite also performs two independent builds and simulates curl locally, including failed transfers, digest failures, inspect mode and tampered payloads. The packaged smoke test uses separate temporary homes for the default and Docker-excluded configurations. It checks that repeat initialization and preview preserve edits and leave a read-only checkout unchanged. It never contacts a live release. Before distribution, use disposable macOS machines on both architectures to check fresh startup, Command Line Tools, actual package availability, first-launch approvals, SSH and GitHub enrollment, GUI settings and full recovery.

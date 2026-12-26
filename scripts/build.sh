@@ -12,7 +12,7 @@ cd "$root"
 export LC_ALL=C
 {
   echo 'let embedded: [String:String] = ['
-  for file in profiles/*.yaml catalog/*.json dotfiles/dot_config/ghostty/config.tmpl dotfiles/dot_config/starship.toml; do
+  for file in scripts/reset.sh profiles/*.yaml catalog/*.json dotfiles/dot_config/ghostty/config.tmpl dotfiles/dot_config/starship.toml; do
     [[ -f "$file" && ! -L "$file" && "$file" =~ ^[a-z0-9./_-]+$ ]] || exit 2
     printf '"%s":"' "$file"
     /usr/bin/base64 < "$file" | tr -d '\n'

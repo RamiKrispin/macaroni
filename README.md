@@ -4,11 +4,17 @@ Set up a new Mac or bring an existing one into sync using one local file, `~/.co
 
 ## Get started
 
-**Using a local distribution** from the project directory, verify the package before initialization. The generated `dist/` directory is ignored by Git and will be absent from a fresh clone.
+**Testing the dev branch?** Use the [verified dev package and setup instructions](docs/dev.md#start-on-the-target-mac). This build includes the foreground terminal fix, the Command Line Tools wait and `uninstall`. The published v0.0.1 lacks these changes.
+
+If a previous launcher and YAML are still present, follow [Upgrade from v0.0.1](docs/recovery.md#upgrade-from-v001) to keep your selections. If the files were already backed up and only empty directories remain, proceed directly to `init`. Leave the backup and existing developer tools in place.
+
+**On a fresh Mac**, open Terminal in the transferred folder. Compare `/usr/bin/shasum -a 256 bootstrap.sh` with the trusted digest from the build Mac. Once it matches, run the following.
 
 ```bash
-(cd dist && /usr/bin/shasum -a 256 -c SHA256SUMS) && /bin/bash dist/bootstrap.sh init
+/usr/bin/shasum -a 256 -c SHA256SUMS && /bin/bash ./bootstrap.sh init
 ```
+
+The [locally built package](docs/releases.md) uses system Bash and a bundled native helper. It needs no Git, Homebrew, YAML interpreter, GitHub login, fork or clone for initialization. Only the dev branch stages the generated `dev-package/` pair.
 
 To omit Docker on first initialization, append `--exclude apps.docker-desktop` to that command. Review the saved selection with `plan` before running `run`.
 
@@ -18,8 +24,6 @@ To omit Docker on first initialization, append `--exclude apps.docker-desktop` t
 ./bootstrap.sh init
 ```
 
-**On a fresh Mac** use the verified, version-specific curl command supplied with a public release. No public release has been published by this project yet. To try it before publication, transfer the [locally built release](docs/releases.md) and verify its checksum from a trusted source, then run `/bin/bash /path/to/bootstrap.sh init`. The packaged command uses the system Bash and a bundled native helper. It needs no Git, Homebrew, YAML interpreter, GitHub login, fork or clone. The initial download requires HTTPS access to public release assets.
-
 Both paths initialize the same local files. No packages are installed by `init`. It creates missing parent directories, saves a private launcher and helper under `~/.local/share/macaroni/` and writes the initial YAML only if missing. No shell startup edits or PATH changes are needed to use the launcher.
 
 **Review and apply** from any directory.
@@ -28,6 +32,10 @@ Both paths initialize the same local files. No packages are installed by `init`.
 /bin/bash "$HOME/.local/share/macaroni/bootstrap.sh" plan
 /bin/bash "$HOME/.local/share/macaroni/bootstrap.sh" run
 ```
+
+Keep `run` and `sync` in the foreground with all three standard streams connected to the same terminal. Pipes, redirection, background jobs and sessions without a controlling terminal are rejected before approval. Use `plan` or `--dry-run` for redirected previews.
+
+If Homebrew is missing, approve the installer in Macaroni. Its own administrator prompt should hide typed characters. Enter your password only there, press Return and follow the installer’s prompts. Macaroni waits without reading or logging that input and resumes the package plan after success. If typing is visible at a password prompt, stop immediately with **Ctrl-C** and [check the launcher version](docs/recovery.md#upgrade-from-v001).
 
 To shorten the commands in your current terminal, the following shell variable is optional.
 
@@ -40,6 +48,7 @@ macaroni="$HOME/.local/share/macaroni/bootstrap.sh"
 |---|---|
 | `init` | Create missing local files. Preserve existing YAML byte for byte. Reject flags if already initialized. |
 | `profiles` | Validate and list starters bundled in this build. |
+| `uninstall` or `uninstall --apply` | Preview a launcher and YAML backup, or confirm the move on a recognized minimal setup. |
 | `validate PATH` | Check a local YAML file without installing or writing anything. |
 | `plan` or `run --dry-run` | Show selected, missing, conflicting and pending items. No installation or enrollment. |
 | `run` | Recheck the file, preview changes and request confirmation. Declining the initial prompt cancels all changes. |
@@ -76,7 +85,7 @@ To skip Docker completely, remove the entire `apps.docker-desktop` mapping or se
 
 Macaroni targets macOS 13 and later on Apple Silicon and Intel. Individual packages may require newer systems or a specific architecture. Use a native terminal. Review the [adoption and recovery guide](docs/recovery.md) before applying to a working machine.
 
-1. Check the preview. Package detection uses standard install locations. Resolve existing CLI or application conflicts before proceeding. Missing Command Line Tools may pause setup for Apple’s installer. Rerun the same command after it finishes.
+1. Check the preview. Package detection uses standard install locations. Resolve existing CLI or application conflicts before proceeding. If Command Line Tools are missing, keep Terminal open while you complete Apple’s Install, Agree and Done steps. This source version waits for readiness and continues in the same invocation. Set [`provisioning.command_line_tools`](docs/configuration.md#apple-command-line-tools) to `automatic` to cover the installer request with the initial plan approval. Full Xcode is unnecessary.
 2. Homebrew is offered separately if required. Its official installer can request administrator access to set up its prefix. Macaroni never runs a blanket privileged install. It generates a temporary Brewfile from missing selections and uses Homebrew Bundle with upgrades and automatic cleanup disabled. Upstream dependencies may still be installed or changed. Package actions are not transactional.
 3. Review the chezmoi diff. New files and individually confirmed replacements are applied from a private mirror. Existing shell startup code is preserved. If old prompt or completion hooks conflict, review them before adding the displayed source line.
 4. Complete app sign-ins, Rectangle Accessibility approval and Docker Desktop first launch yourself. Start a fresh terminal and check the prompt, font, icons, Tab completion, arrows and both shortcuts. Run `doctor` to identify outstanding work.
