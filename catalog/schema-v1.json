@@ -14,6 +14,7 @@
   "apps.codex-desktop.enabled": "bool",
   "packages.git.enabled": "bool",
   "packages.uv.enabled": "bool",
+  "packages.zoxide.enabled": "bool",
   "packages.starship.enabled": "bool",
   "packages.starship.manage_config": "bool",
   "packages.claude-code.enabled": "bool",

@@ -1,5 +1,11 @@
 # Test the Macaroni development build
 
+**Pending validation before merge.** Keep this build on `dev` until a fresh installation on the new Mac passes. The integration suite, packaged previews and an isolated [zoxide](configuration.md#zoxide) directory jump passed. Complete these checks before merging into `main` or releasing to production.
+
+- [ ] Verify that setup continues after Command Line Tools installation if needed and Homebrew's interactive prompt hides input.
+- [ ] Open a new Zsh window, check `type z`, visit a directory and jump back to it with `z`.
+- [ ] Review `doctor` and `sync --dry-run` for unexpected changes.
+
 If you have a fresh account or already backed up your launcher and configuration, [start on the target Mac](#start-on-the-target-mac). You can leave both empty Macaroni directories and any installed Command Line Tools in place.
 
 ## Optional reset for an interrupted v0.0.1 setup

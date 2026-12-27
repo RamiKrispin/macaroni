@@ -43,6 +43,54 @@ macos_preferences:
 
 Only exact supported domains and types are written. Existing values are recorded before changes. Keyboard and trackpad preferences remain unmanaged. Macaroni never imports the reference machine’s entire application inventory.
 
+## Zoxide
+
+The default profile selects [zoxide](https://github.com/ajeetdsouza/zoxide#installation). Homebrew Bundle gets one `brew "zoxide"` entry when selected and missing from the standard executable paths. To skip it on a new setup, use `init --exclude packages.zoxide`. For just zoxide and its managed Zsh integration, use `init --only packages.zoxide`. Add `--set shell.zsh=false` for the executable alone.
+
+With `shell.zsh: true`, the interactive fragment runs `eval "$(zoxide init zsh)"` after the optional `compinit` block. It leaves Tab completion disabled if you disabled it. It skips initialization if zoxide is missing, if `z` or `zi` already resolves, or if it detects a previous zoxide initialization. A direct `zoxide init` in your existing `~/.zshrc` is preserved. Check your startup order if another plugin defines these commands later. Macaroni does not change `cd` or manage your zoxide database.
+
+### Add zoxide to an initialized Mac
+
+The earlier dev helper at `81b7987` does not recognize the new package key. Upgrade it **before** editing YAML. A saved launcher never fetches new defaults. Keep the previous selections, backups and SSH marker. No reset or developer tools installation is needed for this upgrade.
+
+Transfer the verified `dev-package` folder containing the zoxide build to the target Mac. In Terminal, change into that folder and compare `/usr/bin/shasum -a 256 bootstrap.sh` with the trusted build digest. Stop any other Macaroni process. If the digest matches and the old launcher pair is still installed, run this block once.
+
+```bash
+(
+  set -eu
+  umask 077
+  saved="$HOME/.local/share/macaroni"
+  yaml="$HOME/.config/macaroni/setup.yaml"
+  /usr/bin/shasum -a 256 -c SHA256SUMS
+  /bin/bash ./bootstrap.sh validate "$yaml"
+  test -f "$saved/bootstrap.sh" && test -f "$saved/macaroni" || exit 1
+  previous=$(/usr/bin/mktemp -d "$saved/before-zoxide.XXXXXXXX")
+  echo "Backup directory $previous"
+  /bin/cp "$yaml" "$previous/setup.yaml"
+  /bin/mv "$saved/bootstrap.sh" "$saved/macaroni" "$previous/"
+  /bin/bash ./bootstrap.sh init
+  /usr/bin/cmp "$previous/setup.yaml" "$yaml"
+)
+```
+
+Expect `Preserved ~/.config/macaroni/setup.yaml`. If a step fails, stop and inspect the backup before retrying. To roll back, keep the new files separately and restore the old pair with its matching YAML.
+
+Open `vim "$HOME/.config/macaroni/setup.yaml"`. Add **only this indented line** under the existing `packages:` heading, alongside `uv`. If the entry already exists, set its `enabled` value to `true` instead.
+
+```yaml
+  zoxide: {enabled: true}
+```
+
+Keep the existing `shell.zsh` setting true for the `z` shortcut. Save the file and check the plan before approving sync. It covers all pending selections.
+
+```bash
+macaroni="$HOME/.local/share/macaroni/bootstrap.sh"
+/bin/bash "$macaroni" validate "$HOME/.config/macaroni/setup.yaml"
+/bin/bash "$macaroni" plan
+```
+
+If the plan looks right, run `/bin/bash "$macaroni" sync`. Review the shell fragment update and approve its replacement to activate the hook. Open a fresh interactive Zsh, then try `type z`, `cd ~/Downloads`, `cd ~` and `z Downloads` if that folder exists. To opt out later, set `enabled: false` or omit the entry and sync. This removes the managed initialization on approval and leaves the installed binary and database alone.
+
 ## Apple Command Line Tools
 
 This change is in the local source. The published v0.0.1 launcher stops after requesting installation and does not recognize `automatic`. If you started with that build, [upgrade the saved launcher](recovery.md#upgrade-from-v001) before continuing to Homebrew.

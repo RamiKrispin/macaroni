@@ -122,6 +122,7 @@ struct Manifest {
             }
         }
         if !flags.only.isEmpty {
+            let completion = fields["shell.tab_completion"]
             for t in tools where maps.contains(t) {
                 fields[t + ".enabled"] = flags.only.contains(t) ? "true" : "false"
             }
@@ -132,10 +133,11 @@ struct Manifest {
                 fields.removeValue(forKey: k)
             }
             // Keep integration only for the selected terminal tools.
-            if ["starship", "zsh-syntax-highlighting", "oh-my-zsh", "zsh-autosuggestions", "colorls"]
+            if ["starship", "zoxide", "zsh-syntax-highlighting", "oh-my-zsh", "zsh-autosuggestions", "colorls"]
                 .contains(where: pkg)
             {
                 fields["shell.zsh"] = "true"
+                if pkg("zoxide") { fields["shell.tab_completion"] = completion }
                 if pkg("colorls") { fields["shell.aliases.lc"] = "colorls-long-almost-all-directories-first" }
             }
         }

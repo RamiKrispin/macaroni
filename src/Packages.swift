@@ -62,7 +62,7 @@ struct Packages {
                 "! codex-app is deprecated. If unavailable, install Codex separately or disable apps.codex-desktop."
             )
         }
-        for tool in ["uv", "starship"] where c.pkg(tool) && find(tool) == nil { add(tool) }
+        for tool in ["uv", "zoxide", "starship"] where c.pkg(tool) && find(tool) == nil { add(tool) }
         if c.pkg("vim")
             && (find("vim") == nil
                 || (c["packages.vim.prefer_system"] == "false" && !exists(root + "/opt/vim")))

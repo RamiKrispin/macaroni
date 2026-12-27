@@ -68,6 +68,7 @@ with tempfile.TemporaryDirectory(dir="/private/tmp") as tmp:
             run(entry,"init")
             output=run(launcher,"plan")
             assert "Preview only" in output
+            assert "selected packages.zoxide" in output
             if flags:
                 assert "skip apps.docker-desktop" in output
                 assert 'cask "docker-desktop"' not in output and "Docker client" not in output

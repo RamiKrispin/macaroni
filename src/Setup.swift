@@ -46,6 +46,9 @@ func applyPreferences(_ prefs: [Preference], run: String) throws {
 
 func guidance(_ c: Manifest, doctor: Bool) throws -> Bool {
     var healthy = true
+    if doctor && c.pkg("zoxide") && c.yes("shell.zsh") {
+        print("Zoxide: check 'type z' in a new interactive Zsh. Existing z and zi commands take precedence.")
+    }
     if c.app("rectangle") && c.yes("apps.rectangle.guide_accessibility") {
         print("Rectangle: check Accessibility permission and test window tiling.")
     }
@@ -91,8 +94,8 @@ func execute(_ c: Manifest, input: Data, action: String) throws {
     }
     print("Macaroni • \(action)")
     for tool in tools where c.maps.contains(tool) { print((c.on(tool) ? "  selected " : "  skip ") + tool) }
-    let changes = try files(c)
-    let hook = try ShellHook(c)
+    let (hook, shell) = try ShellHook.inspect(c)
+    let changes = try files(c, shell: shell)
     let packages = try Packages(c, files: !changes.isEmpty)
     let git = packages.needsCLT ? [] : try gitChanges(c)
     let prefs = try preferences(c)
@@ -137,7 +140,6 @@ func execute(_ c: Manifest, input: Data, action: String) throws {
     print("Recovery records if needed: ~/.local/share/macaroni/backups/" + run)
     try packages.install(directory)
     try unchanged()
-    let shell = Data(zsh(c).utf8)
     try manage(changes, directory: directory, run: run, shell: shell)
     try unchanged()
     try hook?.append(run: run, expected: shell)

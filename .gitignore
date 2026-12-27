@@ -2,6 +2,7 @@
 .build/
 dist/
 dist-foreground-rc/
+dist-zoxide-rc/
 *.local
 .env*
 *.pem

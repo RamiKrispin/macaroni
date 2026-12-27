@@ -182,6 +182,107 @@ class Integration(unittest.TestCase):
         self.call("doctor",fail=True)
         self.assertEqual(before,snapshot(self.home))
 
+    def test_zoxide_selection(self):
+        self.call("init")
+        self.assertIn("  zoxide: {enabled: true}", self.yaml.read_text())
+        for action in ["plan", "doctor"]:
+            output = self.call(action, fail=action == "doctor")
+            self.assertIn("selected packages.zoxide", output)
+            self.assertEqual(output.count('brew "zoxide"'), 1)
+        self.stub("zoxide")
+        self.assertNotIn('brew "zoxide"', self.call("plan"))
+        old = PROFILE.replace("  zoxide: {enabled: true}\n", "")
+        self.yaml.write_text(old)
+        self.call("init")
+        self.assertEqual(old, self.yaml.read_text())
+        self.assertNotIn("zoxide", self.call("plan").lower())
+
+    def test_zoxide_excluded(self):
+        self.call("init", "--exclude", "packages.zoxide")
+        out = self.call("plan")
+        self.assertIn("skip packages.zoxide", out)
+        self.assertNotIn('brew "zoxide"', out)
+        self.assertIn('brew "uv"', out)
+
+    def test_zoxide_package_only(self):
+        self.call("init", "--only", "packages.zoxide", "--set", "shell.zsh=false")
+        self.stub("brew", '''/bin/cp "${4#--file=}" "$HOME/bundle"
+/usr/bin/touch "$HOME/fixture/bin/zoxide"
+/bin/chmod 700 "$HOME/fixture/bin/zoxide"''')
+        self.assertNotIn("shell.zsh", self.call("plan"))
+        self.call("sync", inputs="y\n")
+        self.assertEqual((self.home/"bundle").read_text(), 'brew "zoxide"\n')
+        self.assertFalse((self.home/".zshrc").exists())
+        self.assertIn("No managed changes", self.call("doctor"))
+        self.assertIn("No managed changes", self.call("sync"))
+
+    def isolated_zsh(self, script):
+        env = dict(self.env, ZDOTDIR=str(self.home), _ZO_DATA_DIR=str(self.home/"zo-data"),
+                   XDG_DATA_HOME=str(self.home/"data"), HISTFILE="/dev/null")
+        result = sp.run(["/bin/zsh","-dfi","-c",script], env=env, cwd=self.home,
+                        text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        return result.stdout
+
+    @unittest.skipUnless(CHEZ, "Set TEST_CHEZMOI for shell integration")
+    def test_zoxide_shell_sync(self):
+        self.call("init", "--only", "packages.zoxide")
+        self.assertIn("tab_completion: true", self.yaml.read_text())
+        self.stub("zoxide", '''[[ "$*" == "init zsh" ]]
+echo called >> "$HOME/calls"
+echo '(( $+functions[compdef] )) || exit 12'
+echo 'function z() { builtin cd -- "$1" }' ''')
+        (self.home/".local/bin").mkdir(parents=True)
+        (self.home/".local/bin/zoxide").symlink_to(self.bin/"zoxide")
+        self.call("sync", inputs="y\ny\n")
+        fragment = self.yaml.parent/"shell.zsh"
+        shell = fragment.read_text()
+        self.assertEqual(shell.count('eval "$(zoxide init zsh)"'), 1)
+        self.assertLess(shell.index("then compinit"), shell.index("zoxide init zsh"))
+        self.assertNotIn("starship init", shell)
+        self.assertIn("No managed changes", self.call("sync"))
+        self.assertIn("type z", self.call("doctor"))
+        self.isolated_zsh('source ~/.zshrc; source ~/.zshrc; z fixture && [[ $PWD == "$HOME/fixture" ]]')
+        for pre in ["alias z=custom", "function zi() { :; }", "function __zoxide_z() { :; }"]:
+            self.isolated_zsh(pre+'; source ~/.zshrc')
+        self.assertEqual((self.home/"calls").read_text(), "called\n")
+        self.yaml.write_text(self.yaml.read_text().replace("zoxide:\n    enabled: true", "zoxide:\n    enabled: false"))
+        self.call("sync", inputs="y\ny\ny\n")
+        self.assertNotIn("zoxide", fragment.read_text())
+        self.assertTrue((self.bin/"zoxide").exists())
+        self.assertIn("No managed changes", self.call("sync"))
+
+    @unittest.skipUnless(CHEZ, "Set TEST_CHEZMOI for shell integration")
+    def test_zoxide_existing_init(self):
+        self.call("init", "--only", "packages.zoxide", "--set", "shell.tab_completion=false")
+        self.stub("zoxide")
+        rc = self.home/".zshrc"
+        custom = 'source "$HOME/.config/macaroni/shell.zsh"\neval "$(zoxide init zsh --cmd j)"\n'
+        rc.write_text(custom)
+        self.assertIn("preserved", self.call("sync", inputs="y\ny\n"))
+        shell = (self.yaml.parent/"shell.zsh").read_text()
+        self.assertNotIn("zoxide init", shell)
+        self.assertNotIn("compinit", shell)
+        self.assertEqual(rc.read_text(), custom)
+        self.assertIn("No managed changes", self.call("sync"))
+
+    @unittest.skipUnless(CHEZ and os.environ.get("TEST_ZOXIDE"), "Set TEST_ZOXIDE and TEST_CHEZMOI")
+    def test_zoxide_real_directory_jump(self):
+        self.call("init", "--only", "packages.zoxide")
+        local = self.home/".local/bin"
+        local.mkdir(parents=True)
+        (local/"zoxide").symlink_to(Path(os.environ["TEST_ZOXIDE"]).resolve())
+        self.call("sync", inputs="y\ny\n")
+        (self.home/"macaroni-jump-target").mkdir()
+        self.isolated_zsh('''
+source ~/.zshrc
+source ~/.zshrc
+(( $+functions[z] && $+functions[compdef] )) || exit 2
+[[ ${_comps[z]} == __zoxide_z_complete ]] || exit 3
+cd macaroni-jump-target && cd .. && z jump-target && [[ $PWD == "$HOME/macaroni-jump-target" ]]
+''')
+        self.assertTrue((self.home/"zo-data").is_dir())
+
     def test_only_bundle_install_and_repeat(self):
         self.stub("brew",'''[[ "$1 $2 $3" = "bundle install --no-upgrade" ]]
 /bin/cp "$(echo "$4" | /usr/bin/cut -c8-)" "$HOME/bundle"
@@ -540,7 +641,7 @@ shell:
     @unittest.skipUnless(CHEZ,"Set TEST_CHEZMOI for real chezmoi integration")
     def test_chezmoi_and_shell(self):
         self.call("init")
-        for binary in ["docker","uv","starship","claude","vim","ruby","gem","colorls"]:
+        for binary in ["docker","uv","zoxide","starship","claude","vim","ruby","gem","colorls"]:
             self.stub(binary)
         for app in ["Ghostty","Rectangle","Docker","Codex"]:
             (self.fixture/"apps"/(app+".app")).mkdir(parents=True)
@@ -552,6 +653,8 @@ shell:
         self.call("run", inputs="y\ny\nr\n")
         shell = self.yaml.parent/"shell.zsh"
         self.assertIn("alias lc='colorls -lA --sd'",shell.read_text())
+        self.assertEqual(shell.read_text().count('eval "$(zoxide init zsh)"'), 1)
+        self.assertLess(shell.read_text().index("then compinit"), shell.read_text().index("zoxide init zsh"))
         self.assertIn("alias c=clear",shell.read_text())
         sp.run(["/bin/zsh","-dfn",shell],env=self.env,check=True)
         self.assertIn("No managed changes",self.call("sync"))

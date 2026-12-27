@@ -23,6 +23,7 @@ apps:
 packages:
   git: {enabled: true, provider: apple-clt}
   uv: {enabled: true}
+  zoxide: {enabled: true}
   starship: {enabled: true, manage_config: true, preset: reference}
   claude-code: {enabled: true}
   vim: {enabled: true, prefer_system: true}

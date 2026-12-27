@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-func zsh(_ c: Manifest) -> String {
+func zsh(_ c: Manifest, existingZoxide: Bool) -> String {
     var lines = [
         "# Managed by Macaroni. Put personal changes in a separate local file.",
         "[[ -o interactive ]] || return 0",
@@ -55,6 +55,16 @@ func zsh(_ c: Manifest) -> String {
             #"bindkey '^I' expand-or-complete"#,
         ]
     }
+    if c.pkg("zoxide") && !existingZoxide {
+        // Register completions after compinit. Respect existing bindings,
+        // including a plugin that initialized zoxide with another command.
+        lines += [
+            "if (( $+commands[zoxide] && ! $+functions[__zoxide_z] && ! $+functions[zoxide] && ! $+aliases[zoxide] )) &&",
+            "   ! whence 'z' >/dev/null && ! whence 'zi' >/dev/null; then",
+            #"  eval "$(zoxide init zsh)""#,
+            "fi",
+        ]
+    }
     if c.yes("shell.history_navigation") {
         lines += [
             "for _mac_key in '^[[A' '^[OA'; do bindkey \"$_mac_key\" up-line-or-history; done",
@@ -94,17 +104,19 @@ let includeLine = #"source "$HOME/.config/macaroni/shell.zsh""#
 struct ShellHook {
     let digest: String
     let conflict: Bool
-    init?(_ c: Manifest) throws {
+    static func inspect(_ c: Manifest) throws -> (hook: ShellHook?, shell: Data) {
         let path = home + "/.zshrc"
-        guard c.yes("shell.zsh"), exists(path) else { return nil }
+        guard c.yes("shell.zsh") else { return (nil, Data()) }
         try protect(path)
-        let data = try readRegular(path)
-        let lines = string(data).components(separatedBy: "\n").map { $0.trimmed }.filter {
+        let data = exists(path) ? try readRegular(path) : nil
+        let lines = string(data ?? Data()).components(separatedBy: "\n").map { $0.trimmed }.filter {
             !$0.hasPrefix("#")
         }
-        guard !lines.contains(includeLine) else { return nil }
-        digest = hash(data)
-        conflict = lines.contains { line in
+        let existingZoxide = c.pkg("zoxide") && lines.contains { matches($0, #"\bzoxide\s+init\b"#) }
+        if existingZoxide { print("Zoxide initialization in .zshrc preserved.") }
+        let shell = Data(zsh(c, existingZoxide: existingZoxide).utf8)
+        guard let data = data, !lines.contains(includeLine) else { return (nil, shell) }
+        let conflict = lines.contains { line in
             [
                 "starship init", "oh-my-zsh.sh", "compinit", "p10k", "zsh-syntax-highlighting",
                 "macaroni/shell.zsh",
@@ -114,6 +126,7 @@ struct ShellHook {
         if conflict {
             print("! Resolve competing prompt, completion or plugin hooks manually before adding this line.")
         }
+        return (ShellHook(digest: hash(data), conflict: conflict), shell)
     }
     func append(run: String, expected: Data) throws {
         guard !conflict else { return }
@@ -136,7 +149,7 @@ struct ShellHook {
     }
 }
 
-func files(_ c: Manifest) throws -> [FileChange] {
+func files(_ c: Manifest, shell: Data) throws -> [FileChange] {
     var targets = [String: Data]()
     if c.app("ghostty") && c.yes("apps.ghostty.manage_config") {
         var template = string(asset("dotfiles/dot_config/ghostty/config.tmpl"))
@@ -167,7 +180,7 @@ func files(_ c: Manifest) throws -> [FileChange] {
         targets[".config/starship.toml"] = Data(prompt.utf8)
     }
     if c.yes("shell.zsh") {
-        targets[".config/macaroni/shell.zsh"] = Data(zsh(c).utf8)
+        targets[".config/macaroni/shell.zsh"] = shell
         let rc = home + "/.zshrc"
         if !exists(rc) { targets[".zshrc"] = Data((includeLine + "\n").utf8) }
     }

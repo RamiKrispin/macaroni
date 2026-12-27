@@ -74,10 +74,12 @@ The result is standalone. Future `run` and `sync` commands read only the local s
 ## What the default selects
 
 - Docker Desktop with its bundled CLI and Compose, Rectangle, Ghostty and Codex desktop. Claude Code is the CLI. The separate Codex CLI is optional. Homebrew marks [codex-app](https://formulae.brew.sh/cask/codex-app) deprecated. If it becomes unavailable, install the desktop app separately or disable its entry.
-- Git from Command Line Tools, uv, Vim, Ruby, user-scoped ColorLS, JetBrains Mono, Starship and Zsh syntax highlighting. Oh My Zsh, inline suggestions, Hack Nerd Font and macOS preference changes are opt-in.
+- Git from Command Line Tools, uv, [zoxide](docs/configuration.md#zoxide), Vim, Ruby, user-scoped ColorLS, JetBrains Mono, Starship and Zsh syntax highlighting. Oh My Zsh, inline suggestions, Hack Nerd Font and macOS preference changes are opt-in.
 - Native Zsh Tab completion and Up/Down navigation. ColorLS provides `alias lc='colorls -lA --sd'`, and `alias c=clear` uses the system clear command. Vim is the shell and Git editor.
 - The reviewed Ghostty settings and [Starship preset](dotfiles/dot_config/starship.toml). No personal credentials, shell history, account data or private paths belong in profiles.
 - Global Git author prompts only for missing fields and separate, optional GitHub SSH guidance.
+
+In a new interactive Zsh, use `z` to jump to a directory you have visited. Use `--exclude packages.zoxide` at initialization to skip it. Existing configurations stay unchanged until you [upgrade the launcher and opt in](docs/configuration.md#add-zoxide-to-an-initialized-mac).
 
 To skip Docker completely, remove the entire `apps.docker-desktop` mapping or set its `enabled` field to `false`. Macaroni skips its provider, CLI integration, completion setup and engine checks. Existing software and settings are never removed automatically. Disabling a previously managed target stops future management of that target. Review prior shell settings and backups when retiring an integration.
 
